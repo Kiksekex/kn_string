@@ -3,8 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define USE_SIMD
-#ifdef USE_SIMD
+#define KN_USE_SIMD
+#ifdef KN_USE_SIMD
 #include <immintrin.h>
 #include <tmmintrin.h>
 #include <emmintrin.h>
@@ -13,6 +13,14 @@
 
 #define STR_ANY_CHR_OPTIONS _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_ANY
 #define STR_EQ_ORDERED_OPTIONS _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_ORDERED
+#endif
+
+#ifndef KNIDEF
+#ifdef KN_STRING_STATIC
+#define KNIDEF static
+#else
+#define KNIDEF extern
+#endif
 #endif
 
 // .data field is appended straight after .len and .capacity
@@ -28,6 +36,12 @@ typedef struct Str_t {
 	char *offset_ptr;
 } str_t;
 
+// declarations
+
+// implementations
+
+#define KN_STRING_IMPLEMENTATION
+#ifdef KN_STRING_IMPLEMENTATION
 
 string_t *string_malloc(size_t capacity) {
 	size_t struct_size = sizeof(string_t);
@@ -195,8 +209,10 @@ int string_contains_str(string_t *string, str_t slice) {
 
 // NOTE: SIMD versions -------------------------------------------
 
+#ifdef KN_USE_SIMD
+
 // NOTE: takes a 16B chunk and sets the value of unused bytes to 0
-inline __m128i str_set_mask_cmp_simd(str_t chars) {
+static inline __m128i str_set_mask_cmp_simd(str_t chars) {
 	__m128i zero_mask = _mm_setzero_si128();
 	__mmask16 blend_mask = 0xFFFF;
 
@@ -279,7 +295,7 @@ int string_indexof_anychr_simd(string_t *string, str_t chars) {
 
 // returns the index of the first occurence and -1 if not found
 // will read a multiple of 16 bytes of each string!
-int string_indexof_anychr_unsafe_simd(str_t *src, str_t chars) {
+static int kn_string_indexof_anychr_unsafe_simd(str_t *src, str_t chars) {
 	int result = -1;
 	__m128i m_tmp;
 	__m128i m_cmp_mask = str_set_mask_cmp_simd(chars);
@@ -310,7 +326,7 @@ int string_indexof_anychr_unsafe_simd(str_t *src, str_t chars) {
 // TODO: string_find_simd function
 
 // returns 0 on success and 1 on fail
-int string_split_exc(string_t *src, str_t *dest, size_t *n_elements_out, str_t str_sep) {
+int kn_string_split_exc(string_t *src, str_t *dest, size_t *n_elements_out, str_t str_sep) {
 	if ((src == NULL) || (src->data == NULL) || (src->len == 0)) return 1;
 	if ((dest == NULL) || (n_elements_out == NULL)) return 1;
 	if ((str_sep.offset_ptr == NULL) || (str_sep.len == 0)) return 1;
@@ -324,7 +340,7 @@ int string_split_exc(string_t *src, str_t *dest, size_t *n_elements_out, str_t s
 	while (current_ptr < end_ptr) {
 		str_tmp.offset_ptr = current_ptr;
 		str_tmp.len = end_ptr - current_ptr;
-		idx_found = string_indexof_anychr_unsafe_simd(&str_tmp, str_sep);
+		idx_found = kn_string_indexof_anychr_unsafe_simd(&str_tmp, str_sep);
 
 		if (idx_found == 0) {
 			current_ptr++;
@@ -344,8 +360,11 @@ int string_split_exc(string_t *src, str_t *dest, size_t *n_elements_out, str_t s
 	return 0;
 }
 
+#endif // KN_USE_SIMD
+
 // TODO: string_printf function in inline asm
 
+#endif // KN_STRING_IMPLEMENTATION
 
 
 
