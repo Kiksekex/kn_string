@@ -52,6 +52,9 @@ KN_STR_DEF int kn_append_cstring(string_t *dest, char *cstring);
 
 KN_STR_DEF str_t kn_tostr_cstring(char *cstring);
 
+// returns an empty str_t if string is NULL
+KN_STR_DEF str_t kn_tostr(string_t *string);
+
 // returns number of elements concatenated
 KN_STR_DEF int kn_concat(string_t *dest, str_t *array, size_t array_size);
 
@@ -62,11 +65,15 @@ KN_STR_DEF int kn_contains_str(string_t *string, str_t slice);
 #ifndef KN_NO_SIMD
 
 // returns 1 if true and 0 if false
-KN_STR_DEF int str_eq_simd(str_t a, str_t b);
+KN_STR_DEF int kn_str_eq_simd(str_t a, str_t b);
 
 // returns the index of the first occurence and -1 if not found
 // will read a multiple of 16 bytes of each string!
-KN_STR_DEF int string_indexof_anychr_simd(string_t *string, str_t chars);
+KN_STR_DEF int kn_indexof_anychr_simd(string_t *string, str_t chars, size_t start_idx);
+
+// returns the index of the first occurence of substring and -1 if not found
+// will read a multiple of 16 bytes of each string!
+KN_STR_DEF int kn_indexof_str_simd(string_t *string, str_t substring, size_t start_idx);
 
 // returns 0 on success and 1 on fail
 KN_STR_DEF int kn_string_split_exc(string_t *src, str_t *dest, size_t *n_elements_out, str_t str_sep);
@@ -104,6 +111,7 @@ KN_STR_DEF int kn_string_split_exc(string_t *src, str_t *dest, size_t *n_element
 
 KN_STR_DEF string_t *kn_string_malloc(size_t capacity) {
 	if (capacity == 0) return NULL;
+
 	size_t struct_size = sizeof(string_t);
 	string_t *new = malloc(capacity + struct_size);
 
@@ -119,6 +127,7 @@ KN_STR_DEF string_t *kn_string_malloc(size_t capacity) {
 
 KN_STR_DEF string_t *kn_string_malloc_cstring(size_t capacity, char *cstring) {
 	if ((cstring == NULL) || (capacity == 0)) return NULL;
+
 	char *cstring_ptr = cstring;
 	size_t cstring_len = 0;
 	while (*cstring_ptr != '\0') {
@@ -238,8 +247,20 @@ KN_STR_DEF str_t kn_tostr_cstring(char *cstring) {
 	return new;
 }
 
+// returns an empty str_t if string is NULL
+KN_STR_DEF str_t kn_tostr(string_t *string) {
+	str_t fail = {.len = 0, .offset_ptr = NULL};
+	if (string == NULL) return fail;
+
+	str_t new = {.len = string->len, .offset_ptr = string->data};
+	
+	return new;
+}
+
 // returns number of elements concatenated
 KN_STR_DEF int kn_concat(string_t *dest, str_t *array, size_t array_size) {
+	if ((dest == NULL) || (array == NULL)) return 0;
+
 	size_t capacity_left = dest->capacity - dest->len;
 	for (size_t i = 0; i < array_size; i++) {
 		if (array[i].len > capacity_left) {
@@ -291,7 +312,7 @@ static inline __m128i str_set_mask_cmp_simd(str_t chars) {
 }
 
 // returns 1 if true and 0 if false
-KN_STR_DEF int str_eq_simd(str_t a, str_t b) {
+KN_STR_DEF int kn_str_eq_simd(str_t a, str_t b) {
 	if ((a.offset_ptr == NULL) || (a.len == 0)) return 0;
 	if ((b.offset_ptr == NULL) || (b.len == 0)) return 0;
 	if (a.len != b.len) return 0;
@@ -305,10 +326,10 @@ KN_STR_DEF int str_eq_simd(str_t a, str_t b) {
 		m_tmp_a = _mm_loadu_epi8(a.offset_ptr + idx);
 		m_tmp_b = _mm_loadu_epi8(b.offset_ptr + idx);
 		result = _mm_cmpistrc(m_tmp_a, m_tmp_b, STR_EQ_ORDERED_OPTIONS);
-		if (result == 0) return 1;
+		if (result != 0) return 0;
 		idx += 16;
 	}
-	if ((a.len % 16) == 0) return 0;
+	if ((a.len % 16) == 0) return 1;
 
 	__m128i zero_mask = _mm_setzero_si128();
 	__mmask16 blend_mask = 0xFFFF;
@@ -331,27 +352,28 @@ KN_STR_DEF int str_eq_simd(str_t a, str_t b) {
 
 // returns the index of the first occurence and -1 if not found
 // will read a multiple of 16 bytes of each string!
-KN_STR_DEF int string_indexof_anychr_simd(string_t *string, str_t chars) {
+KN_STR_DEF int kn_indexof_anychr_simd(string_t *string, str_t chars, size_t start_idx) {
 	int result = -1;
-	if ((string->data == NULL) || (string->len == 0) || (string->capacity < 16)) return result;
+	if ((string->data == NULL) || (string->len == 0) || 
+		(string->capacity < 16) || (string->len <= start_idx)) return result;
 	if ((chars.offset_ptr == NULL) || (chars.len == 0)) return result;
 
 	__m128i m_tmp;
 	__m128i m_cmp_mask = str_set_mask_cmp_simd(chars);
-	size_t idx = 0;
-	size_t end_idx = string->len - (string->len % 16);
+	size_t idx = start_idx;
+	size_t end_idx = string->len - ((string->len - start_idx) % 16);
 	while (idx < end_idx) {
 		m_tmp = _mm_loadu_epi8(string->data + idx);
 		result = _mm_cmpistri(m_cmp_mask, m_tmp, STR_ANY_CHR_OPTIONS);
 		if (result != 16) return result + idx;
 		idx += 16;
 	}
-	if ((string->len % 16) == 0) return -1;
+	if (string->len == idx) return -1;
 	
 	__m128i zero_mask = _mm_setzero_si128();
 	__mmask16 blend_mask = 0xFFFF;
 
-	blend_mask = blend_mask << (string->len % 16);
+	blend_mask = blend_mask << (string->len - idx);
 	m_tmp = _mm_loadu_epi8(string->data + idx);
 	m_tmp = _mm_mask_blend_epi8(blend_mask, m_tmp, zero_mask);
 	result = _mm_cmpistri(m_cmp_mask, m_tmp, STR_ANY_CHR_OPTIONS);
@@ -390,7 +412,33 @@ static int kn_indexof_anychr_unsafe_simd(str_t *src, str_t chars) {
 
 // TODO: string_cmp_simd function
 
-// TODO: string_find_simd function
+// returns the index of the first occurence of substring and -1 if not found
+// will read a multiple of 16 bytes of each string!
+KN_STR_DEF int kn_indexof_str_simd(string_t *string, str_t substring, size_t start_idx) {
+	if ((string == NULL) || (string->len == 0) || (substring.offset_ptr == NULL) || 
+		(substring.len == 0) || (substring.len + start_idx > string->len)) return -1;
+
+	str_t str_tmp = {.len = string->len, .offset_ptr = string->data + start_idx};
+	str_t str_search = {.len = 1, .offset_ptr = substring.offset_ptr};
+
+	int idx_found = 0;
+	int idx = 0;
+	int end_idx = string->len - substring.len;
+	while (idx < end_idx) {
+		str_tmp.len = end_idx - idx;
+		idx_found = kn_indexof_anychr_unsafe_simd(&str_tmp, str_search);
+
+		if (idx_found == -1) return -1;
+
+		str_tmp.offset_ptr += idx_found;
+		str_tmp.len = substring.len;
+		if (kn_str_eq_simd(str_tmp, substring)) return idx + idx_found;
+
+		idx += idx_found;
+	}
+	
+	return -1;
+}
 
 // returns 0 on success and 1 on fail
 KN_STR_DEF int kn_string_split_exc(string_t *src, str_t *dest, size_t *n_elements_out, str_t str_sep) {
