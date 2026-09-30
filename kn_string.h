@@ -61,6 +61,15 @@ KN_STR_DEF int kn_concat(string_t *dest, str_t *array, size_t array_size);
 // returns 1 if true and 0 if false
 KN_STR_DEF int kn_contains_str(string_t *string, str_t slice);
 
+//////////// uses stdio.h /////////////////////////////////
+
+#ifndef KN_NO_STDIO
+
+// uses calloc(), memcpy() and free()
+KN_STR_DEF void kn_puts_str(str_t slice);
+
+#endif // KN_NO_STDIO
+
 //////////// SIMD /////////////////////////////////
 #ifndef KN_NO_SIMD
 
@@ -97,6 +106,11 @@ KN_STR_DEF int kn_string_split_exc(string_t *src, str_t *dest, size_t *n_element
 #include <stdint.h>
 #include <string.h>
 
+#ifndef KN_NO_STDIO
+#include <stdio.h>
+
+#endif /* ifndef KN_NO_STDIO */
+
 #ifndef KN_NO_SIMD
 
 #include <immintrin.h>
@@ -107,7 +121,7 @@ KN_STR_DEF int kn_string_split_exc(string_t *src, str_t *dest, size_t *n_element
 
 #define STR_ANY_CHR_OPTIONS _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_ANY
 #define STR_EQ_ORDERED_OPTIONS _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_ORDERED
-#endif
+#endif /* KN_NO_SIMD */
 
 KN_STR_DEF string_t *kn_string_malloc(size_t capacity) {
 	if (capacity == 0) return NULL;
@@ -293,6 +307,24 @@ KN_STR_DEF int kn_contains_str(string_t *string, str_t slice) {
 	return 0;
 }
 
+#ifndef KN_NO_STDIO
+
+// uses calloc(), memcpy() and free()
+KN_STR_DEF void kn_puts_str(str_t slice) {
+	char *string = calloc(slice.len + 1, sizeof(char));
+
+	if (string == NULL) {
+		puts("kn_puts_str() NULL ptr");
+		return;
+	}
+
+	memcpy(string, slice.offset_ptr, slice.len);
+	puts(string);
+	free(string);
+}
+
+#endif /* ifndef KN_NO_STDIO */
+
 // TODO: string_contains_anychr(string_t *string, str_t chars)
 
 // NOTE: SIMD versions -------------------------------------------
@@ -343,12 +375,6 @@ KN_STR_DEF int kn_str_eq_simd(str_t a, str_t b) {
 
 	return result ^= 1;
 }
-
-// TODO: 
-// returns 1 if true
-// int string_contains_str_simd(string_t *string, str_t slice) {
-//
-// }
 
 // returns the index of the first occurence and -1 if not found
 // will read a multiple of 16 bytes of each string!
@@ -475,9 +501,9 @@ KN_STR_DEF int kn_string_split_exc(string_t *src, str_t *dest, size_t *n_element
 	return 0;
 }
 
-#endif // KN_USE_SIMD
+#endif // KN_NO_SIMD
 
-// TODO: string_printf function in inline asm
+// TODO: string_puts
 
 #endif // KN_STRING_IMPLEMENTATION
 
