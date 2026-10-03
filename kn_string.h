@@ -1,3 +1,20 @@
+/* kn_string - v0.1
+ *
+ *Do this:
+      #define KN_STRING_IMPLEMENTATION
+   before you include this file in *one* C or C++ file to create the implementation.
+
+   // i.e. it should look like this:
+   #include ...
+   #include ...
+   #include ...
+   #define KN_STRING_IMPLEMENTATION
+   #include "kn_string.h"
+
+   TODO: You can #define KN_ASSERT(x) before the #include to avoid using assert.h.
+   And #define KN_NO_STDIO and KN_NO_SIMD to avoid using that
+*/
+
 #ifndef KN_INCLUDE_KN_STRING_H
 #define KN_INCLUDE_KN_STRING_H
 
@@ -96,9 +113,9 @@ KN_STR_DEF int kn_string_split_exc(string_t *src, str_t *dest, size_t *n_element
 
 #endif // KN_INCLUDE_KN_STRING_H
 
-// implementations
+//////////// Implementations /////////////////////////////////
 
-#define KN_STRING_IMPLEMENTATION
+// #define KN_STRING_IMPLEMENTATION
 #ifdef KN_STRING_IMPLEMENTATION
 
 #include <stdlib.h>
@@ -113,26 +130,26 @@ KN_STR_DEF int kn_string_split_exc(string_t *src, str_t *dest, size_t *n_element
 
 #ifndef KN_NO_SIMD
 
-#include <immintrin.h>
-#include <tmmintrin.h>
 #include <emmintrin.h>
+#include <nmmintrin.h>
 #include <mmintrin.h>
 #include <smmintrin.h>
 
 #define STR_ANY_CHR_OPTIONS _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_ANY
-#define STR_EQ_ORDERED_OPTIONS _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_ORDERED
+// #define STR_EQ_ORDERED_OPTIONS _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_ORDERED
+// #define STR_EQ_EACH_OPTIONS _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_EACH
 #endif /* KN_NO_SIMD */
 
 KN_STR_DEF string_t *kn_string_malloc(size_t capacity) {
 	if (capacity == 0) return NULL;
 
-	size_t struct_size = sizeof(string_t);
-	string_t *new = malloc(capacity + struct_size);
+	string_t *new = malloc(sizeof(string_t) + capacity);
 
 	if (new != NULL) {
+		char *data_ptr = (char *)new;
 		new->len = 0;
 		new->capacity = capacity;
-		new->data = (char *)(new + (sizeof(size_t) * 2));
+		new->data = data_ptr + sizeof(string_t);
 		return new;
 	}
 
@@ -151,14 +168,14 @@ KN_STR_DEF string_t *kn_string_malloc_cstring(size_t capacity, char *cstring) {
 
 	if (cstring_len > capacity) return NULL;
 
-	size_t struct_size = sizeof(string_t);
-	string_t *new = malloc(capacity + struct_size);
+	string_t *new = malloc(sizeof(string_t) + capacity);
 
 	if (new != NULL) {
+		char *data_ptr = (char *)new;
 		new->len = cstring_len;
 		new->capacity = capacity;
-		new->data = (char *)(new + (sizeof(size_t) * 2));
-		memcpy(new->data, cstring, cstring_len);
+		new->data = data_ptr + sizeof(string_t);
+		memmove(new->data, cstring, cstring_len);
 		return new;
 	}
 
@@ -179,45 +196,50 @@ KN_STR_DEF string_t *kn_create_cstring(void *dest_buffer, size_t capacity, char 
 
 	string_t *new = (string_t *)dest_buffer;
 
+	char *data_ptr = (char *)new;
 	new->len = cstring_len;
 	new->capacity = capacity;
-	new->data = (char *)(new + (sizeof(size_t) * 2));
-	memcpy(new->data, cstring, cstring_len);
+	new->data = data_ptr + sizeof(string_t);
+	memmove(new->data, cstring, cstring_len);
 
 	return new;
 }
 
 KN_STR_DEF string_t *kn_create_str(void *dest_buffer, size_t capacity, str_t slice) {
-	if ((dest_buffer == NULL) || (capacity == 0)) return NULL;
+	if ((dest_buffer == NULL) || (slice.offset_ptr == NULL) || (capacity == 0) || (capacity < slice.len)) return NULL;
 
 	string_t *new = (string_t *)dest_buffer;
 
+	char *data_ptr = (char *)new;
 	new->len = slice.len;
 	new->capacity = capacity;
-	new->data = (char *)(new + (sizeof(size_t) * 2));
-	memcpy(new->data, slice.offset_ptr, slice.len);
+	new->data = data_ptr + sizeof(string_t);
+	memmove(new->data, slice.offset_ptr, slice.len);
 
 	return new;
 }
 
 KN_STR_DEF str_t kn_substring(string_t *src, size_t start_index, size_t length) {
-	str_t new = {.len = ((start_index + length) <= src->len) ? length : src->len,
-		.offset_ptr = (start_index < src->len) ? src->data + start_index : src->data};
+	int cond = (((start_index + length) <= src->len) && (src != NULL)) ? 1 : 0;
+	str_t new = {.len = (cond) ? length : 0,
+		.offset_ptr = (cond) ? src->data + start_index : NULL};
+
 	return new;
 }
 
 // WARNING: not sure about this
-char *string_get_cstring(string_t *src) {
-	char *new = src->data;
-	new[src->len] = '\0';
-	return new;
-}
+// char *string_get_cstring(string_t *src) {
+// 	char *new = src->data;
+// 	new[src->len] = '\0';
+// 	return new;
+// }
 
 // returns 0 on success and 1 on fail
 KN_STR_DEF int kn_append_str(string_t *dest, str_t slice) {
-	if (dest->capacity < dest->len + slice.len) {
+	if ((dest == NULL) || (dest->data == NULL) || 
+		(slice.offset_ptr == NULL) || 
+		(dest->capacity < (dest->len + slice.len)))
 		return 1;
-	}
 
 	memmove(dest->data + dest->len, slice.offset_ptr, slice.len);
 	dest->len += slice.len;
@@ -227,7 +249,7 @@ KN_STR_DEF int kn_append_str(string_t *dest, str_t slice) {
 
 // returns 0 on success and 1 on fail
 KN_STR_DEF int kn_append_cstring(string_t *dest, char *cstring) {
-	if (dest == NULL) {
+	if ((dest == NULL) || (cstring == NULL) || (dest->data == NULL)) {
 		return 1;
 	}
 
@@ -238,7 +260,7 @@ KN_STR_DEF int kn_append_cstring(string_t *dest, char *cstring) {
 		cstring_len++;
 	}
 
-	if (dest->capacity < dest->len + cstring_len) {
+	if (dest->capacity < (dest->len + cstring_len)) {
 		return 1;
 	}
 
@@ -296,7 +318,7 @@ KN_STR_DEF int kn_contains_str(string_t *string, str_t slice) {
 	char *string_ptr = string->data;
 	char *end_ptr = (string->data + string->len) - slice.len;
 	int result = 1;
-	while (string_ptr < end_ptr) {
+	while (string_ptr <= end_ptr) {
 		if (*string_ptr == *slice.offset_ptr) {
 			result = strncmp(string_ptr, slice.offset_ptr, slice.len);
 			if (result == 0) return 1;
@@ -331,16 +353,31 @@ KN_STR_DEF void kn_puts_str(str_t slice) {
 
 #ifndef KN_NO_SIMD
 
+// 0xFF in the first n bytes, 0x00 in the rest. Valid for n in 0..16.
+static inline __m128i str_prefix_mask_sse(size_t n) {
+	const __m128i iota = _mm_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7,
+		8, 9, 10, 11, 12, 13, 14, 15);
+	return _mm_cmplt_epi8(iota, _mm_set1_epi8((char)n));
+}
+
+// // NOTE: takes a 16B chunk and sets the value of unused bytes to 0
+// static inline __m128i str_set_mask_cmp_simd(str_t chars) {
+// 	__m128i zero_mask = _mm_setzero_si128();
+// 	__mmask16 blend_mask = 0xFFFF;
+//
+// 	blend_mask = blend_mask << chars.len;
+// 	__m128i output = _mm_loadu_si128((__m128i_u *)chars.offset_ptr);
+// 	output = _mm_mask_blend_epi8(blend_mask, output, zero_mask);
+//
+// 	return output;
+// }
+
 // NOTE: takes a 16B chunk and sets the value of unused bytes to 0
 static inline __m128i str_set_mask_cmp_simd(str_t chars) {
-	__m128i zero_mask = _mm_setzero_si128();
-	__mmask16 blend_mask = 0xFFFF;
+	size_t n = (chars.len < 16) ? chars.len : 16;
+	__m128i output = _mm_loadu_si128((__m128i_u *)chars.offset_ptr);
 
-	blend_mask = blend_mask << chars.len;
-	__m128i output = _mm_loadu_epi8(chars.offset_ptr);
-	output = _mm_mask_blend_epi8(blend_mask, output, zero_mask);
-
-	return output;
+	return _mm_and_si128(output, str_prefix_mask_sse(n));
 }
 
 // returns 1 if true and 0 if false
@@ -351,29 +388,28 @@ KN_STR_DEF int kn_str_eq_simd(str_t a, str_t b) {
 
 	int result = 0;
 	__m128i m_tmp_a, m_tmp_b, m_tmp_result;
+	__m128i ones_mask = _mm_set1_epi8(0xFF);
 	size_t idx = 0;
 	size_t end_idx = a.len - (a.len % 16);
 
 	while (idx < end_idx) {
-		m_tmp_a = _mm_loadu_epi8(a.offset_ptr + idx);
-		m_tmp_b = _mm_loadu_epi8(b.offset_ptr + idx);
-		result = _mm_cmpistrc(m_tmp_a, m_tmp_b, STR_EQ_ORDERED_OPTIONS);
-		if (result != 0) return 0;
+		m_tmp_a = _mm_loadu_si128((__m128i_u *)(a.offset_ptr + idx));
+		m_tmp_b = _mm_loadu_si128((__m128i_u *)(b.offset_ptr + idx));
+		m_tmp_result = _mm_xor_si128(m_tmp_a, m_tmp_b);
+		result = _mm_test_all_zeros(ones_mask, m_tmp_result);
+		if (result == 0) return 0;
 		idx += 16;
 	}
-	if ((a.len % 16) == 0) return 1;
+	if ((a.len % 16) == 0) {
+		return 1;
+	}
 
-	__m128i zero_mask = _mm_setzero_si128();
-	__mmask16 blend_mask = 0xFFFF;
+	m_tmp_a = _mm_loadu_si128((__m128i_u *)(a.offset_ptr + idx));
+	m_tmp_b = _mm_loadu_si128((__m128i_u *)(b.offset_ptr + idx));
+	m_tmp_result = _mm_xor_si128(m_tmp_a, m_tmp_b);
+	result = _mm_test_all_zeros(str_prefix_mask_sse(a.len % 16), m_tmp_result);
 
-	blend_mask = blend_mask << (a.len % 16);
-	m_tmp_a = _mm_loadu_epi8(a.offset_ptr + idx);
-	m_tmp_b = _mm_loadu_epi8(b.offset_ptr + idx);
-	m_tmp_a = _mm_mask_blend_epi8(blend_mask, m_tmp_a, zero_mask);
-	m_tmp_b = _mm_mask_blend_epi8(blend_mask, m_tmp_b, zero_mask);
-	result = _mm_cmpistrc(m_tmp_a, m_tmp_b, STR_EQ_ORDERED_OPTIONS);
-
-	return result ^= 1;
+	return result;
 }
 
 // returns the index of the first occurence and -1 if not found
@@ -389,19 +425,15 @@ KN_STR_DEF int kn_indexof_anychr_simd(string_t *string, str_t chars, size_t star
 	size_t idx = start_idx;
 	size_t end_idx = string->len - ((string->len - start_idx) % 16);
 	while (idx < end_idx) {
-		m_tmp = _mm_loadu_epi8(string->data + idx);
+		m_tmp = _mm_loadu_si128((__m128i_u *)(string->data + idx));
 		result = _mm_cmpistri(m_cmp_mask, m_tmp, STR_ANY_CHR_OPTIONS);
 		if (result != 16) return result + idx;
 		idx += 16;
 	}
 	if (string->len == idx) return -1;
 	
-	__m128i zero_mask = _mm_setzero_si128();
-	__mmask16 blend_mask = 0xFFFF;
-
-	blend_mask = blend_mask << (string->len - idx);
-	m_tmp = _mm_loadu_epi8(string->data + idx);
-	m_tmp = _mm_mask_blend_epi8(blend_mask, m_tmp, zero_mask);
+	m_tmp = _mm_loadu_si128((__m128i_u *)(string->data + idx));
+	m_tmp = _mm_and_si128(m_tmp, str_prefix_mask_sse(string->len - idx));
 	result = _mm_cmpistri(m_cmp_mask, m_tmp, STR_ANY_CHR_OPTIONS);
 	if (result == 16) return -1;
 	
@@ -417,19 +449,15 @@ static int kn_indexof_anychr_unsafe_simd(str_t *src, str_t chars) {
 	size_t idx = 0;
 	size_t end_idx = src->len - (src->len % 16);
 	while (idx < end_idx) {
-		m_tmp = _mm_loadu_epi8(src->offset_ptr + idx);
+		m_tmp = _mm_loadu_si128((__m128i_u *)(src->offset_ptr + idx));
 		result = _mm_cmpistri(m_cmp_mask, m_tmp, STR_ANY_CHR_OPTIONS);
 		if (result != 16) return result + idx;
 		idx += 16;
 	}
 	if ((src->len % 16) == 0) return -1;
 	
-	__m128i zero_mask = _mm_setzero_si128();
-	__mmask16 blend_mask = 0xFFFF;
-
-	blend_mask = blend_mask << (src->len % 16);
-	m_tmp = _mm_loadu_epi8(src->offset_ptr + idx);
-	m_tmp = _mm_mask_blend_epi8(blend_mask, m_tmp, zero_mask);
+	m_tmp = _mm_loadu_si128((__m128i_u *)(src->offset_ptr + idx));
+	m_tmp = _mm_and_si128(m_tmp, str_prefix_mask_sse(src->len - idx));
 	result = _mm_cmpistri(m_cmp_mask, m_tmp, STR_ANY_CHR_OPTIONS);
 	if (result == 16) return -1;
 	
@@ -444,24 +472,29 @@ KN_STR_DEF int kn_indexof_str_simd(string_t *string, str_t substring, size_t sta
 	if ((string == NULL) || (string->len == 0) || (substring.offset_ptr == NULL) || 
 		(substring.len == 0) || (substring.len + start_idx > string->len)) return -1;
 
-	str_t str_tmp = {.len = string->len, .offset_ptr = string->data + start_idx};
+	str_t str_tmp = {.len = string->len - start_idx, .offset_ptr = string->data + start_idx};
 	str_t str_search = {.len = 1, .offset_ptr = substring.offset_ptr};
 
+	int idx = start_idx;
+	int end_idx = (string->len - substring.len) + 1;
+	// int end_idx = string->len;
 	int idx_found = 0;
-	int idx = 0;
-	int end_idx = string->len - substring.len;
-	while (idx < end_idx) {
+	while (idx <= end_idx) {
+		str_tmp.offset_ptr = string->data + idx;
+		str_tmp.len = substring.len;
+		if (kn_str_eq_simd(str_tmp, substring)) return idx;
+
+		idx++;
+		str_tmp.offset_ptr = string->data + idx;
 		str_tmp.len = end_idx - idx;
 		idx_found = kn_indexof_anychr_unsafe_simd(&str_tmp, str_search);
 
 		if (idx_found == -1) return -1;
 
-		str_tmp.offset_ptr += idx_found;
-		str_tmp.len = substring.len;
-		if (kn_str_eq_simd(str_tmp, substring)) return idx + idx_found;
-
 		idx += idx_found;
 	}
+
+	// if (kn_str_eq_simd(str_tmp, substring)) return idx;
 	
 	return -1;
 }
@@ -493,9 +526,15 @@ KN_STR_DEF int kn_string_split_exc(string_t *src, str_t *dest, size_t *n_element
 		str_tmp.len = idx_found;
 		dest[idx_array++] = str_tmp;
 	}
-	str_tmp.len = current_ptr - src->data;
-	dest[idx_array] = str_tmp;
 
+	str_tmp.offset_ptr = current_ptr;
+	str_tmp.len = end_ptr - current_ptr;
+	if ((end_ptr - current_ptr) == 0) {
+		*n_elements_out = idx_array;
+		return 0;
+	}
+
+	dest[idx_array] = str_tmp;
 	*n_elements_out = idx_array + 1;
 
 	return 0;
